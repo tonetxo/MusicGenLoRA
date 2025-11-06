@@ -1,23 +1,32 @@
-# Python cache
+# Python
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+*egg-info/
+*build/
+dist/
 
-# Datasets y audio generado
-/augmented_training_data/
-/generated_audio/
-/training_data/
-
-# Directorios de entrenamiento y logs
-/musicgen-dreamboothing/mi_lora_final/
-/musicgen-dreamboothing/mi_lora_final_1/
-/musicgen-dreamboothing/lora_*/
-/musicgen-dreamboothing/wandb/
-/musicgen-dreamboothing/checkpoint-*/
-/log.txt
+# Logs
 *.log
+wdb/
+wandb/
 
-# Excluir archivos de log específicos de la raíz
-Sep*.json
+# Backups
+*.json.backup
+*.py.backup*
 
-# Excluir archivos de texto generados
+# Data and models
+augmented_training_data/
+training_data/
+generated_audio/
+musicgen-dreamboothing/mi_lora_*/
+musicgen-dreamboothing/lora_*/
+musicgen-dreamboothing/wandb/
+
+# Local settings
+mi_lora_final_runs_*.json
+*.json
+
+# Text files
 *.txt
