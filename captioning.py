@@ -26,7 +26,6 @@ class AudioTagger:
         # Lista de modelos disponibles en orden de preferencia
         available_models = [
             "MIT/ast-finetuned-audioset-10-10-0.4593",  # AST - más estable
-            "facebook/wav2vec2-large-960h-lv60-self",   # Wav2Vec2 - alternativa
             "microsoft/speecht5_vc",                     # SpeechT5 - backup
         ]
         
@@ -42,13 +41,6 @@ class AudioTagger:
                     self.processor = AutoFeatureExtractor.from_pretrained(model_id)
                     self.model = AutoModelForAudioClassification.from_pretrained(model_id)
                     self.model_type = "ast"
-                    
-                elif "wav2vec2" in model_id:
-                    # Modelo Wav2Vec2 (requiere configuración especial)
-                    from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
-                    self.processor = Wav2Vec2Processor.from_pretrained(model_id)
-                    self.model = Wav2Vec2ForCTC.from_pretrained(model_id)
-                    self.model_type = "wav2vec2"
                     
                 else:
                     # Otros modelos
@@ -104,8 +96,6 @@ class AudioTagger:
                 # Llamar a la función de procesamiento específica del modelo
                 if self.model_type == "ast":
                     result = self._process_with_ast(audio_path, chunk, sr, duration, top_k)
-                elif self.model_type == "wav2vec2":
-                    result = self._process_with_wav2vec2(audio_path, chunk, sr, duration, top_k)
                 else:
                     result = self._process_with_generic(audio_path, chunk, sr, duration, top_k)
 
@@ -245,39 +235,6 @@ class AudioTagger:
             "model_used": "AST (Audio Spectrogram Transformer)"
         }
 
-    def _process_with_wav2vec2(self, audio_path: str, audio, sr: int, duration: float, top_k: int) -> Dict[str, Any]:
-        """Procesar con Wav2Vec2 (principalmente para transcripción, adaptado para tags)"""
-        # Wav2Vec2 espera 16kHz
-        if sr != 16000:
-            audio = librosa.resample(audio, orig_sr=sr, target_sr=16000)
-            sr = 16000
-        
-        inputs = self.processor(audio, sampling_rate=sr, return_tensors="pt", padding=True)
-        inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        
-        with torch.no_grad():
-            outputs = self.model(**inputs)
-        
-        # Para Wav2Vec2, generar etiquetas basadas en características del audio
-        # ya que no es un modelo de clasificación de audio propiamente
-        features_mean = torch.mean(outputs.last_hidden_state, dim=1).cpu().numpy()
-        
-        # Generar etiquetas sintéticas basadas en las características
-        labels = [
-            {"label": "speech", "cleaned_label": "vocals", "confidence": 0.6, "rank": 1},
-            {"label": "audio", "cleaned_label": "audio", "confidence": 0.8, "rank": 2},
-            {"label": "electronic", "cleaned_label": "electronic", "confidence": 0.7, "rank": 3}
-        ]
-        
-        caption = self.generate_caption(labels)
-        
-        return {
-            "caption": caption,
-            "labels": labels,
-            "file_path": audio_path,
-            "duration": duration,
-            "model_used": "Wav2Vec2 (adaptado)"
-        }
 
     def _process_with_generic(self, audio_path: str, audio, sr: int, duration: float, top_k: int) -> Dict[str, Any]:
         """Procesar con modelo genérico de clasificación de audio"""
@@ -425,40 +382,4 @@ class AudioTagger:
             
         return ", ".join(top_labels)
 
-    def process_batch(self, audio_files: List[str], output_dir: str, top_k: int = 8) -> str:
-        """Procesar múltiples archivos de audio"""
-        results = []
-        
-        for i, audio_file in enumerate(audio_files):
-            logger.info(f"Procesando {i+1}/{len(audio_files)}: {os.path.basename(audio_file)}")
-            
-            result = self.process_audio_file(audio_file, top_k)
-            
-            if "error" not in result:
-                results.append({
-                    "file": os.path.basename(audio_file),
-                    "caption": result["caption"],
-                    "labels": result["labels"],
-                    "duration": result.get("duration", 0)
-                })
-            else:
-                logger.warning(f"Error en {audio_file}: {result['error']}")
-        
-        # Guardar resultados
-        output_file = os.path.join(output_dir, "captions.json")
-        metadata = {
-            "model_used": getattr(self, 'model_type', 'fallback'),
-            "processing_date": str(np.datetime64('now')),
-            "total_files": len(results),
-            "successful_files": len([r for r in results if "error" not in r])
-        }
-        
-        output_data = {
-            "metadata": metadata,
-            "results": results
-        }
-        
-        with open(output_file, 'w', encoding='utf-8') as f:
-            json.dump(output_data, f, indent=2, ensure_ascii=False)
-        
-        return f"✅ Procesados {len(results)} archivos. Resultados guardados en {output_file}"
+    

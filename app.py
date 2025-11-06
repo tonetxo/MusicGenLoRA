@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 import subprocess
-import sys
+
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Tuple, Optional
@@ -208,7 +208,7 @@ class OllamaIntegration:
         except (KeyError, ValueError) as e:
             logger.error(f"Error parsing Ollama response: {e}")
             return ["Error: No se pudo conectar a Ollama"]
-    def enhance_and_translate_prompt(self, model_name, base_prompt, use_captions, dataset_path, prompt_template=None):
+    def enhance_and_translate_prompt(self, model_name, base_prompt, prompt_template=None):
         if not base_prompt.strip(): return "Prompt vacío"
         
         # Process the prompt to ensure it includes tonetxo_style
@@ -813,29 +813,72 @@ def modify_and_run_training(
     yield full_log
 
 # === INFERENCIA ===
-def switch_model_and_state(lora_files: List[str]):
+def switch_model_and_state(lora_files: List[str], current_model_state: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+    """
+    Carga o descarga un adaptador LoRA de forma eficiente sin recargar el modelo base.
+    Maneja el estado del modelo para evitar operaciones redundantes.
+    """
     global base_model
+    model = current_model_state.get("model", base_model)
+    current_lora_path = current_model_state.get("lora_path")
+
     try:
-        base_model.to("cpu")
+        # Mover el modelo a CPU para liberar VRAM
+        if model is not None:
+            model.to("cpu")
         torch.cuda.empty_cache()
-    except Exception as e:
-        logger.warning(f"Error moving model to CPU or clearing cache: {e}")
-    if not lora_files or all(f is None for f in lora_files):
-        del base_model
-        torch.cuda.empty_cache()
-        base_model = MusicgenForConditionalGeneration.from_pretrained(MODEL_ID, torch_dtype=torch.float16)
-        return {"model": base_model, "lora_path": None}, "✅ Modelo Base"
-    try:
-        import tempfile, shutil
+
+        # CASO 1: Volver al modelo base (no hay LoRA seleccionado)
+        if not lora_files or all(f is None for f in lora_files):
+            if isinstance(model, PeftModel):
+                base_model = model.unload()  # Descarga el adaptador
+                logger.info("Adaptador LoRA descargado. Volviendo al modelo base.")
+                # Limpiar directorio temporal del LoRA anterior
+                if current_lora_path:
+                    shutil.rmtree(current_lora_path, ignore_errors=True)
+                return {"model": base_model, "lora_path": None}, "✅ Modelo Base"
+            else:
+                # Ya estamos en el modelo base, no hacer nada
+                return current_model_state, "✅ Modelo Base ya activo"
+
+        # CASO 2: Cargar un nuevo adaptador LoRA
+        import tempfile
         lora_temp_dir = tempfile.mkdtemp()
+        
+        # Copiar los archivos LoRA al directorio temporal
+        copied_files = False
         for fp in lora_files:
-            if fp and fp != "None":
-                shutil.copy2(fp, os.path.join(lora_temp_dir, os.path.basename(fp)))
+            src_path = fp.name if hasattr(fp, 'name') else (fp if isinstance(fp, str) else None)
+            if src_path and os.path.exists(src_path):
+                shutil.copy2(src_path, os.path.join(lora_temp_dir, os.path.basename(src_path)))
+                copied_files = True
+        
+        if not copied_files:
+            shutil.rmtree(lora_temp_dir)
+            return current_model_state, "⚠️ No se proporcionaron archivos LoRA válidos."
+
+        # Descargar el LoRA anterior si existe
+        if isinstance(model, PeftModel):
+            base_model = model.unload()
+            if current_lora_path:
+                shutil.rmtree(current_lora_path, ignore_errors=True)
+
+        # Cargar el nuevo LoRA sobre el modelo base
+        logger.info(f"Cargando LoRA desde: {lora_temp_dir}")
         active_model = PeftModel.from_pretrained(base_model, lora_temp_dir)
+        
         return {"model": active_model, "lora_path": lora_temp_dir}, "✅ LoRA cargado"
+
     except Exception as e:
-        logger.error(f"Error LoRA: {e}")
-        base_model = MusicgenForConditionalGeneration.from_pretrained(MODEL_ID, torch_dtype=torch.float16)
+        logger.error(f"Error al cambiar de modelo/LoRA: {e}", exc_info=True)
+        # Intentar restaurar a un estado seguro (modelo base)
+        if 'base_model' in globals() and isinstance(base_model, PeftModel):
+            try: base_model = base_model.unload()
+            except: pass
+        
+        if 'base_model' not in globals() or base_model is None:
+            base_model = MusicgenForConditionalGeneration.from_pretrained(MODEL_ID, torch_dtype=torch.float16).to("cpu")
+
         return {"model": base_model, "lora_path": None}, f"❌ Error LoRA: {str(e)[:100]}"
 
 def normalize_audio_for_output(audio_data):
@@ -861,27 +904,25 @@ def ensure_tonetxo_style(prompt):
 def generate_music_with_state(
     current_state, lora_path_from_file_input, prompt, duration, seed, guidance, temp, topk, topp
 ):
-    # Ensure tonetxo_style is present in the prompt
+    # 1. Sincronizar el estado del modelo con la selección de LoRA de la UI
+    current_state, switch_status = switch_model_and_state(lora_path_from_file_input, current_state)
+    active_model = current_state["model"]
+
+    # 2. Preparar el prompt y los parámetros de generación
     prompt = ensure_tonetxo_style(prompt)
     
-    active_model = current_state["model"]
-    want_base = not lora_path_from_file_input or all(f is None for f in lora_path_from_file_input)
-    has_lora = current_state["lora_path"] is not None
-    if (want_base and has_lora) or (not want_base and not has_lora):
-        new_state, _ = switch_model_and_state(lora_path_from_file_input)
-        active_model = new_state["model"]
-        current_state = new_state
     active_model = active_model.to("cuda")
     if seed != -1:
         torch.manual_seed(seed)
         torch.cuda.manual_seed_all(seed)
     inputs = processor(text=[prompt], return_tensors="pt").to("cuda")
     
-    # Calculate max tokens: 50 tokens per second of audio (MusicGen specific)
+    # 3. Calcular tokens máximos para la duración deseada
     MAX_TOKENS_PER_SECOND = 50
-    MAX_TOTAL_TOKENS = 2048
+    MAX_TOTAL_TOKENS = 2048 # Límite del modelo
     max_tokens = min(int(duration * MAX_TOKENS_PER_SECOND), MAX_TOTAL_TOKENS)
     
+    # 4. Generar audio
     with torch.no_grad():
         audio_codes = active_model.generate(
             **inputs,
@@ -892,11 +933,14 @@ def generate_music_with_state(
             top_k=topk if topk > 0 else 250,
             top_p=topp if topp > 0 else None,
         )
-    active_model = active_model.to("cpu")
+    
+    # 5. Post-procesamiento y limpieza
+    active_model.to("cpu")
     torch.cuda.empty_cache()
     audio_np = audio_codes[0].cpu().numpy()
     audio_np = normalize_audio_for_output(audio_np)
-    return current_state, "✅ Generado", (32000, audio_np)
+    
+    return current_state, f"✅ Generado ({switch_status.replace('✅', '').strip()})", (32000, audio_np)
 
 def save_generated_audio(audio_data, output_dir="./generated_audio"):
     if not audio_data: 
@@ -971,6 +1015,9 @@ with gr.Blocks(theme=gr.themes.Soft()) as demo:
             settings_save_output = gr.Textbox(label="Estado de los Ajustes", interactive=False)
             gr.Markdown("### 1. Preparación de Datos")
             prep_dataset_path_input = gr.Textbox(label="Ruta audios", value=settings.get("dataset_path", ""))
+            with gr.Row():
+                min_duration_metadata_slider = gr.Slider(label="Duración Mínima (s) para Metadata", minimum=1, maximum=30, value=5, step=1)
+                max_duration_metadata_slider = gr.Slider(label="Duración Máxima (s) para Metadata", minimum=30, maximum=1200, value=60, step=10)
             generate_metadata_button = gr.Button("🤖 Generar metadata.jsonl")
             metadata_output = gr.Textbox(label="Resultado", lines=2)
             gr.Markdown("### Troceado de Dataset (para archivos largos)")
@@ -1063,7 +1110,7 @@ with gr.Blocks(theme=gr.themes.Soft()) as demo:
         temperature_slider, topk_slider, topp_slider, ollama_model_dd
     ]
     save_settings_btn.click(save_all_settings, inputs=all_settings_comps, outputs=settings_save_output)
-    generate_metadata_button.click(generate_metadata, inputs=prep_dataset_path_input, outputs=metadata_output)
+    generate_metadata_button.click(generate_metadata, inputs=[prep_dataset_path_input, min_duration_metadata_slider, max_duration_metadata_slider], outputs=metadata_output)
     chunk_dataset_btn.click(chunk_dataset, inputs=[prep_dataset_path_input, chunked_output_path, chunk_duration_input], outputs=metadata_output)
     augment_dataset_btn.click(augment_dataset_simple, inputs=[prep_dataset_path_input, augmented_output_path], outputs=metadata_output)
     postprocess_descriptions_btn.click(postprocess_descriptions, inputs=[descriptions_dataset_path, use_ollama_for_descriptions, ollama_model_dd], outputs=metadata_output)
@@ -1082,18 +1129,18 @@ with gr.Blocks(theme=gr.themes.Soft()) as demo:
     delete_prompt_btn.click(lambda name: (prompt_manager.delete_prompt(name), gr.Dropdown(choices=prompt_manager.get_prompt_names())), inputs=prompt_name_tb, outputs=[prompt_status_tb, prompt_select_dd])
     # Enhanced version that uses selected Ollama template
     enhance_btn.click(
-        lambda model, prompt, use_captions, dataset_path, template_name: 
+        lambda model, prompt, template_name: 
             ollama.enhance_and_translate_prompt(
-                model, prompt, use_captions, dataset_path,
+                model, prompt,
                 ollama_prompt_manager.get_prompt_template(template_name) if template_name else None
             ),
-        inputs=[ollama_model_dd, prompt_text_area, use_captions_cb, prep_dataset_path_input, ollama_template_select],
+        inputs=[ollama_model_dd, prompt_text_area, ollama_template_select],
         outputs=prompt_text_area
     )
     unload_ollama_btn.click(ollama.unload_ollama_model, inputs=[ollama_model_dd], outputs=prompt_status_tb)
     free_gpu_btn.click(free_gpu_memory, outputs=prompt_status_tb)
     use_in_inference_btn.click(lambda txt: txt, inputs=prompt_text_area, outputs=prompt_input)
-    lora_path_input.change(switch_model_and_state, inputs=lora_path_input, outputs=[active_model_state, status_output])
+    lora_path_input.change(switch_model_and_state, inputs=[lora_path_input, active_model_state], outputs=[active_model_state, status_output])
     
     # --- Eventos para Plantillas Ollama ---
     ollama_template_select.change(
@@ -1217,19 +1264,7 @@ with gr.Blocks(theme=gr.themes.Soft()) as demo:
         outputs=[save_output]
     )
 
-# Custom JavaScript to auto-scroll training log to bottom
-auto_scroll_js = """
-function() {
-    // Find the training log textbox by its label
-    var logElement = document.querySelector('textarea[aria-label="Log"]') || 
-                     document.querySelector('textarea[placeholder="Log"]') ||
-                     document.querySelector('#component-0 textarea'); // fallback to first textarea
-    if (logElement) {
-        logElement.scrollTop = logElement.scrollHeight;
-    }
-    return [];
-}
-"""
+
 
 if __name__ == "__main__":
     demo.launch()
