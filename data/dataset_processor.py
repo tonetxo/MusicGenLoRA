@@ -11,6 +11,7 @@ import logging
 from tqdm import tqdm
 
 from captioning import AudioTagger
+from config.constants import SUPPORTED_AUDIO_EXTS, DEFAULT_CAPTION
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +38,7 @@ def chunk_dataset(
         return f"❌ Directorio de entrada inválido: {input_dataset_path}"
     
     # Get all audio files in the input directory
-    exts = {".wav", ".mp3", ".flac"}
-    audio_files = [p for p in input_path.iterdir() if p.suffix.lower() in exts]
+    audio_files = [p for p in input_path.iterdir() if p.suffix.lower() in SUPPORTED_AUDIO_EXTS]
     if not audio_files:
         return f"❌ No se encontraron archivos de audio en {input_dataset_path}"
     
@@ -103,7 +103,7 @@ def chunk_dataset(
                             # Just reuse the description from the original file
                             # Since all chunks from the same file should have similar characteristics
                             audio_info = {
-                                "description": "tonetxo_style, electronic music, synth",  # Default with tonetxo_style
+                                "description": DEFAULT_CAPTION,
                                 "bpm": "", 
                                 "genre": "electronic", 
                                 "moods": []

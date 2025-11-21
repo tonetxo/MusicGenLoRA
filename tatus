@@ -1,0 +1,106 @@
+[33mcommit dc052f551a9c103096e7fc48a3a08b06005eb9e7[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mrefactor[m[33m)[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Thu Nov 6 19:28:35 2025 +0100
+
+    feat: Refactor application to a modular architecture
+    
+    - The application has been refactored into a modular architecture with a clear separation of concerns.
+    - New directories for configuration, data processing, inference, models, prompts, training, and utils have been created.
+    - The main application logic has been moved from app.py to app_refactored.py.
+    - A .gitignore file has been added to exclude temporary files, logs, and models from the repository.
+
+[33mcommit 937790896cdcc195e2e0a287e83c97623b482d42[m[33m ([m[1;32mpre-refactor[m[33m, [m[1;32mmaster[m[33m)[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Thu Nov 6 17:36:40 2025 +0100
+
+    optimizacións diversas
+
+[33mcommit 121e4453e7d4eb05930c715e7be5b98924a8d2af[m[33m ([m[1;31morigin/master[m[33m)[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Oct 19 23:24:46 2025 +0200
+
+    Mejora ollama captions
+
+[33mcommit 82ba17895cd784bdc85f8291cce614cf32626801[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Oct 19 22:06:00 2025 +0200
+
+    Troceado de los archivos
+
+[33mcommit 6b757b79be3e4972eb287dafe292f72df3024e86[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Oct 19 20:12:01 2025 +0200
+
+    Engadidas plantillas ollama
+
+[33mcommit 8b789117bdcb75bb2abf875ead01af09249bf4f4[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Oct 19 17:50:44 2025 +0200
+
+    Borrada automático de jsonl y augmented data
+
+[33mcommit 5ea12a7041e59ac4eb0fae9a819689bd66c6182f[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Oct 19 17:00:56 2025 +0200
+
+    Corrixida a xeración sinxela
+
+[33mcommit b2955ff1f32167967afd02de3fca20d429008ee6[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Tue Sep 30 19:20:43 2025 +0200
+
+    implementada generación contínua
+
+[33mcommit ca49fcce572ae1a4223eec21717e7bfb36f1f3e6[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Tue Sep 30 17:12:28 2025 +0200
+
+    liberación de vram corregida
+
+[33mcommit 7186803d32db398470ee0f63e77c65efb5ee0bd5[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Tue Sep 30 16:18:36 2025 +0200
+
+    dudoso
+
+[33mcommit 361c4774930f9ed7f52183f928488a8548a2fe42[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Mon Sep 29 21:32:34 2025 +0200
+
+    Funciona mas o menos
+
+[33mcommit 589f76c37aa4850646302a42597c9592b1a0da9f[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Mon Sep 29 11:28:25 2025 +0200
+
+    Feat: Añadir guardado explícito de ajustes y corregir bugs
+
+[33mcommit 28f85abb753d3bd92cfad7e080d2af0e3201832f[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Mon Sep 29 10:49:16 2025 +0200
+
+    Feat: Activar gradient checkpointing y ajustar atención
+
+[33mcommit 48f90faf914f1099b36e3142c68c071db4b6f928[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Sep 28 19:13:30 2025 +0200
+
+    Fix: Finalizar scripts y UI para el entrenamiento
+
+[33mcommit 6b01cdde607ded42c92fd0a27ac2d94b5e84be05[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Sep 28 17:09:47 2025 +0200
+
+    Feat: Añadir Weight Decay a la UI y al entrenamiento
+
+[33mcommit dbc58cca7d1238722fb6628f2ff53d00546e376b[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Sep 28 16:40:50 2025 +0200
+
+    Refactor: Simplificar la lógica de generación de captions
+
+[33mcommit 9485b5dc45d67c4f01f92c2c49bfd8628c27e6a4[m
+Author: tonetxo <tonetxo@gmail.com>
+Date:   Sun Sep 28 16:25:39 2025 +0200
+
+    Commit inicial

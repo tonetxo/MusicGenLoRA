@@ -5,9 +5,11 @@ import numpy as np
 import soundfile as sf
 import logging
 
+from config.constants import GENERATED_AUDIO_PATH
+
 logger = logging.getLogger(__name__)
 
-def save_generated_audio(audio_data, output_dir: str = "./generated_audio"):
+def save_generated_audio(audio_data, output_dir: str = GENERATED_AUDIO_PATH):
     """Save generated audio to a file."""
     if not audio_data: 
         return "❌ No hay audio"

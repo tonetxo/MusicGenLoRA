@@ -8,6 +8,7 @@ import logging
 from tqdm import tqdm
 
 from captioning import AudioTagger
+from config.constants import SUPPORTED_AUDIO_EXTS, DEFAULT_CAPTION
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ except Exception as e:
 def _extract_description(raw, audio_path=None) -> Dict[str, Any]:
     """Extract description from raw tagger output or string."""
     result = {
-        "description": "electronic music, synth, drums", 
+        "description": DEFAULT_CAPTION, 
         "bpm": "", 
         "genre": "electronic", 
         "moods": []
@@ -42,7 +43,7 @@ def _extract_description(raw, audio_path=None) -> Dict[str, Any]:
     elif isinstance(raw, str):
         desc = raw
     if not desc or desc == "audio caption placeholder":
-        desc = "electronic music, synth, drums"
+        desc = DEFAULT_CAPTION
     if "tonetxo_style" not in desc.lower():
         desc = f"tonetxo_style, {desc}"
     result["description"] = desc
@@ -62,8 +63,8 @@ def generate_metadata(dataset_dir: str, min_duration: float = 5.0, max_duration:
     root = Path(dataset_dir)
     if not root.is_dir(): 
         return f"❌ Ruta inválido: {dataset_dir}"
-    exts = {".wav", ".mp3", ".flac"}
-    audio_files = [p for p in root.iterdir() if p.suffix.lower() in exts]
+    
+    audio_files = [p for p in root.iterdir() if p.suffix.lower() in SUPPORTED_AUDIO_EXTS]
     if not audio_files: 
         return "⚠️ No hay audios"
     
@@ -122,8 +123,9 @@ def generate_metadata(dataset_dir: str, min_duration: float = 5.0, max_duration:
 
 def postprocess_descriptions(
     dataset_path: str, 
-    use_ollama: bool = True, 
-    ollama_model: str = None
+    use_ollama: bool, 
+    ollama_model: str,
+    ollama_client: Any
 ) -> str:
     """Improve descriptions in metadata.jsonl for consistency and richness."""
     import time
@@ -160,10 +162,6 @@ def postprocess_descriptions(
     total_groups = len(grouped_entries)
     processed_groups = 0
     
-    # Import ollama integration here to avoid circular imports
-    from prompts.ollama_manager import OllamaIntegration
-    ollama = OllamaIntegration()
-    
     for original_name, chunk_entries in grouped_entries.items():
         processed_groups += 1
         yield f"🔄 Procesando grupo {processed_groups}/{total_groups}: {original_name} ({len(chunk_entries)} chunks)"
@@ -177,11 +175,11 @@ def postprocess_descriptions(
                 best_description = entry["description"]
         
         # If using Ollama, improve the base description
-        if use_ollama and ollama_model:
+        if use_ollama and ollama_model and ollama_client:
             try:
                 # More specific template for concise musical descriptions
                 ollama_template = "Generate only a clean MusicGen prompt in English that includes 'tonetxo_style' at the beginning. Focus on instruments, genre, mood, and production style. Keep it concise and specific: \\\"{prompt}\\\". Output only the prompt, nothing else. Do not include any explanations, translations, or formatting."
-                enhanced_description = ollama.enhance_and_translate_prompt(
+                enhanced_description = ollama_client.enhance_and_translate_prompt(
                     ollama_model, best_description, ollama_template
                 )
                 if enhanced_description and "Error" not in enhanced_description:

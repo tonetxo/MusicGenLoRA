@@ -11,6 +11,8 @@ try:
 except ImportError as e:
     logging.warning(f"Some audio tagging dependencies missing: {e}")
 
+from config.constants import AUDIO_TAGGER_MODELS, DEFAULT_CAPTION
+
 logger = logging.getLogger(__name__)
 
 class AudioTagger:
@@ -24,10 +26,7 @@ class AudioTagger:
     def load_model(self, model_name=None):
         """Cargar modelo de audio - AST es más estable que PANNs"""
         # Lista de modelos disponibles en orden de preferencia
-        available_models = [
-            "MIT/ast-finetuned-audioset-10-10-0.4593",  # AST - más estable
-            "microsoft/speecht5_vc",                     # SpeechT5 - backup
-        ]
+        available_models = AUDIO_TAGGER_MODELS
         
         if model_name:
             available_models.insert(0, model_name)
@@ -180,7 +179,7 @@ class AudioTagger:
             ]
             
             return {
-                "caption": "electronic, synth, drums",
+                "caption": DEFAULT_CAPTION,
                 "labels": default_labels,
                 "file_path": audio_path,
                 "duration": duration,
@@ -363,7 +362,7 @@ class AudioTagger:
     def generate_caption(self, labels: List[Dict]) -> str:
         """Generar caption simple y descriptivo a partir de las mejores etiquetas."""
         if not labels:
-            return "electronic music, synth, drums"
+            return DEFAULT_CAPTION
         
         # Tomar las 5 etiquetas limpias con mayor confianza, evitando duplicados.
         seen_labels = set()
@@ -378,7 +377,7 @@ class AudioTagger:
                 break
             
         if not top_labels:
-            return "electronic music, synth, drums"
+            return DEFAULT_CAPTION
             
         return ", ".join(top_labels)
 

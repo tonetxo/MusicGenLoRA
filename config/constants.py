@@ -13,6 +13,16 @@ OLLAMA_PROMPTS_FILE = "ollama_prompts.json"
 # Path constants
 TRAINING_DATA_PATH = "./training_data"
 AUGMENTED_DATA_PATH = "./augmented_training_data"
+GENERATED_AUDIO_PATH = "./generated_audio"
+TRAINING_SCRIPTS_PATH = "./musicgen-dreamboothing"
+
+# Audio constants
+SUPPORTED_AUDIO_EXTS = {".wav", ".mp3", ".flac"}
+DEFAULT_CAPTION = "tonetxo_style, electronic music, synth, drums"
+AUDIO_TAGGER_MODELS = [
+    "MIT/ast-finetuned-audioset-10-10-0.4593",
+    "microsoft/speecht5_vc"
+]
 
 # Default values
 DEFAULT_LORA_R = 8

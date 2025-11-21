@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 import subprocess
 from typing import Generator, List
-from config.constants import MODEL_ID
+from config.constants import MODEL_ID, TRAINING_SCRIPTS_PATH
 
 from training.process_manager import set_current_process, interrupt_training
 
@@ -30,7 +30,7 @@ def modify_and_run_training(
         return
     
     try:
-        output_dir_path = Path("./musicgen-dreamboothing") / output_dir
+        output_dir_path = Path(TRAINING_SCRIPTS_PATH) / output_dir
         if output_dir_path.is_dir():
             yield f"🗑️ Limpiando directorio de salida (conservando logs): {output_dir_path}"
             for item in output_dir_path.iterdir():
@@ -86,7 +86,7 @@ def modify_and_run_training(
     
     process = subprocess.Popen(
         command, 
-        cwd="./musicgen-dreamboothing", 
+        cwd=TRAINING_SCRIPTS_PATH, 
         stdout=subprocess.PIPE, 
         stderr=subprocess.STDOUT, 
         text=True, 

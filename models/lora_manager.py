@@ -16,13 +16,13 @@ def switch_model_and_state(
     current_model_state: Dict[str, Any]
 ) -> Tuple[Dict[str, Any], str]:
     """
-    Load or unload a LoRA adapter efficiently without reloading the base model.
-    Handles the model state to avoid redundant operations.
+    Load or unload a LoRA adapter efficiently. This function acts as a firewall,
+    catching critical CUDA errors and resetting the model state to prevent a crash.
     """
-    model = current_model_state.get("model", base_model)
-    current_lora_path = current_model_state.get("lora_path")
-
     try:
+        model = current_model_state.get("model", base_model)
+        current_lora_path = current_model_state.get("lora_path")
+
         # Move the model to CPU to free VRAM
         if model is not None:
             model.to("cpu")
@@ -31,21 +31,22 @@ def switch_model_and_state(
         # CASE 1: Revert to base model (no LoRA selected)
         if not lora_files or all(f is None for f in lora_files):
             if isinstance(model, PeftModel):
-                # Properly unload the adapter and return to base model
-                base_model_unloaded = model.unload()
+                base_model_unloaded = model.merge_and_unload()
                 logger.info("LoRA adapter unloaded. Reverting to base model.")
-                # Clean up previous LoRA directory
                 if current_lora_path:
                     shutil.rmtree(current_lora_path, ignore_errors=True)
+                
+                if hasattr(base_model_unloaded, "peft_config"):
+                    delattr(base_model_unloaded, "peft_config")
+                    logger.info("Forcefully removed persistent peft_config.")
+
                 return {"model": base_model_unloaded, "lora_path": None}, "✅ Modelo Base"
             else:
-                # Already on base model, do nothing
                 return current_model_state, "✅ Modelo Base ya activo"
 
         # CASE 2: Load a new LoRA adapter
         lora_temp_dir = tempfile.mkdtemp()
         
-        # Copy LoRA files to temp directory
         copied_files = False
         for fp in lora_files:
             src_path = fp.name if hasattr(fp, 'name') else (fp if isinstance(fp, str) else None)
@@ -57,39 +58,30 @@ def switch_model_and_state(
             shutil.rmtree(lora_temp_dir)
             return current_model_state, "⚠️ No se proporcionaron archivos LoRA válidos."
 
-        # Ensure we're working with the base model before applying new LoRA
         if isinstance(model, PeftModel):
-            base_model_unloaded = model.unload()
+            base_model_unloaded = model.merge_and_unload()
+            logger.info("LoRA adapter merged and unloaded.")
             if current_lora_path:
                 shutil.rmtree(current_lora_path, ignore_errors=True)
+            
+            if hasattr(base_model_unloaded, "peft_config"):
+                delattr(base_model_unloaded, "peft_config")
+                logger.info("Forcefully removed persistent peft_config.")
         else:
             base_model_unloaded = model
 
-        # Load the new LoRA on the base model
         logger.info(f"Loading LoRA from: {lora_temp_dir}")
         active_model = PeftModel.from_pretrained(base_model_unloaded, lora_temp_dir)
         
         return {"model": active_model, "lora_path": lora_temp_dir}, "✅ LoRA cargado"
 
+    except torch.AcceleratorError as e:
+        logger.error(f"Critical CUDA error caught in lora_manager. The CUDA context is likely corrupted. Error: {e}", exc_info=True)
+        # --- FINAL RECOVERY MECHANISM ---
+        # The CUDA context is unrecoverable. Do not attempt any more CUDA operations.
+        # Return a None model to signal that the app is in a broken state.
+        return {"model": None, "lora_path": None}, "❌ ERROR IRRECUPERABLE DE CUDA. Por favor, reinicia la aplicación."
+    
     except Exception as e:
-        logger.error(f"Error changing model/LoRA: {e}", exc_info=True)
-        # Try to restore to safe state (base model)
-        try:
-            if isinstance(model, PeftModel):
-                base_model_restored = model.unload()
-            else:
-                base_model_restored = model
-        except:
-            # If unloading fails, try to reload the base model
-            from transformers import AutoProcessor, MusicgenForConditionalGeneration
-            from config.constants import MODEL_ID
-            base_model_restored = MusicgenForConditionalGeneration.from_pretrained(
-                MODEL_ID, 
-                torch_dtype=torch.float16
-            ).to("cpu")
-
-        # Clean up any existing LoRA path on error
-        if current_lora_path:
-            shutil.rmtree(current_lora_path, ignore_errors=True)
-
-        return {"model": base_model_restored, "lora_path": None}, f"❌ Error LoRA: {str(e)[:100]}"
+        logger.error(f"An unexpected error occurred in lora_manager: {e}", exc_info=True)
+        return current_model_state, f"❌ Error inesperado en LoRA Manager: {str(e)[:100]}"
